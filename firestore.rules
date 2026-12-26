@@ -1,0 +1,527 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------- Shared Primitives ----------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function userEmail() {
+      return request.auth.token.email.lower();
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidEmailKey(email) {
+      return email is string
+        && email.size() >= 5
+        && email.size() <= 120
+        && email.matches('^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$');
+    }
+
+    function isSuperAdmin() {
+      return isSignedIn() && userEmail() == 'oli.ahad.315@gmail.com';
+    }
+
+    function memberPath() {
+      return /databases/$(database)/documents/teamMembers/$(userEmail());
+    }
+
+    function hasMemberDoc() {
+      return isSignedIn() && exists(memberPath());
+    }
+
+    function memberData() {
+      return get(memberPath()).data;
+    }
+
+    function isAdmin() {
+      return isSuperAdmin() || (hasMemberDoc() && memberData().active == true && memberData().isAdmin == true);
+    }
+
+    function hasPerm(permKey) {
+      return isAdmin() || (
+        hasMemberDoc()
+        && memberData().active == true
+        && memberData().permissions[permKey] == true
+      );
+    }
+
+    function canDeleteWith(permKey) {
+      return isAdmin() || (
+        hasMemberDoc()
+        && memberData().active == true
+        && memberData().permissions[permKey] == true
+        && memberData().permissions.canDelete == true
+      );
+    }
+
+    function isValidDateStr(val) {
+      return val is string && val.size() == 10 && val.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isValidOptionalDateStr(val) {
+      return val is string && (val.size() == 0 || (val.size() == 10 && val.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')));
+    }
+
+    function isValidOptionalEmail(val) {
+      return val is string && val.size() <= 120 && (val.size() == 0 || val.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$'));
+    }
+
+    function isValidMoneyNonNeg(val) {
+      return (val is int || val is float) && val >= 0 && val <= 1000000000;
+    }
+
+    function isValidMoneyPos(val) {
+      return (val is int || val is float) && val > 0 && val <= 1000000000;
+    }
+
+    function isValidStatus(val) {
+      return val is string && val.size() <= 16 && val in ['paid', 'partial', 'unpaid'];
+    }
+
+    function isValidPaymentMethodAll(val) {
+      return val is string && val.size() <= 16 && val in ['Cash', 'Bank', 'bKash', 'Nagad', 'Cheque', 'Credit'];
+    }
+
+    function isValidPaymentMethodDirect(val) {
+      return val is string && val.size() <= 16 && val in ['Cash', 'Bank', 'bKash', 'Nagad', 'Cheque'];
+    }
+
+    function isConsistentPaymentState(total, paid, due, status) {
+      return paid <= total + 0.01
+        && (total - paid - due) <= 0.05
+        && (due - (total - paid)) <= 0.05
+        && (status != 'paid' || due <= 0.01)
+        && (status != 'unpaid' || paid <= 0.01);
+    }
+
+    function customerExists(customerId) {
+      return exists(/databases/$(database)/documents/customers/$(customerId));
+    }
+
+    function purchasePartyExists(partyId) {
+      return exists(/databases/$(database)/documents/purchaseParties/$(partyId));
+    }
+
+    // ---------- Validation Blueprints ----------
+    function isValidPermissionsMap(p) {
+      return p is map
+        && p.keys().hasAll([
+          'rateCalculator', 'sales', 'purchase', 'customers',
+          'suppliers', 'invoices', 'profitLoss', 'canDelete'
+        ])
+        && p.keys().hasOnly([
+          'rateCalculator', 'sales', 'purchase', 'customers',
+          'suppliers', 'invoices', 'profitLoss', 'canDelete'
+        ])
+        && p.rateCalculator is bool
+        && p.sales is bool
+        && p.purchase is bool
+        && p.customers is bool
+        && p.suppliers is bool
+        && p.invoices is bool
+        && p.profitLoss is bool
+        && p.canDelete is bool;
+    }
+
+    function isValidTeamMember(data) {
+      return data.keys().hasAll([
+        'email', 'displayName', 'active', 'isAdmin', 'permissions',
+        'createdBy', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'email', 'displayName', 'active', 'isAdmin', 'permissions',
+        'createdBy', 'createdAt', 'updatedAt'
+      ])
+      && isValidEmailKey(data.email)
+      && data.displayName is string && data.displayName.size() <= 120
+      && data.active is bool
+      && data.isAdmin is bool
+      && isValidPermissionsMap(data.permissions)
+      && data.createdBy is string && isValidId(data.createdBy)
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidAccountCustomer(data) {
+      return data.keys().hasAll([
+        'ownerId', 'name', 'company', 'phone', 'email', 'address',
+        'openingBalance', 'notes', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'ownerId', 'name', 'company', 'phone', 'email', 'address',
+        'openingBalance', 'notes', 'createdAt', 'updatedAt'
+      ])
+      && data.ownerId is string && isValidId(data.ownerId)
+      && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+      && data.company is string && data.company.size() <= 120
+      && data.phone is string && data.phone.size() <= 40
+      && isValidOptionalEmail(data.email)
+      && data.address is string && data.address.size() <= 300
+      && isValidMoneyNonNeg(data.openingBalance)
+      && data.notes is string && data.notes.size() <= 500
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidPurchaseParty(data) {
+      return data.keys().hasAll([
+        'ownerId', 'name', 'company', 'phone', 'email', 'address',
+        'materialType', 'openingBalance', 'notes', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'ownerId', 'name', 'company', 'contactPerson', 'phone', 'email', 'address',
+        'materialType', 'openingBalance', 'notes', 'createdAt', 'updatedAt'
+      ])
+      && data.ownerId is string && isValidId(data.ownerId)
+      && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+      && data.company is string && data.company.size() <= 120
+      && (!('contactPerson' in data) || (data.contactPerson is string && data.contactPerson.size() <= 120))
+      && data.phone is string && data.phone.size() <= 40
+      && isValidOptionalEmail(data.email)
+      && data.address is string && data.address.size() <= 300
+      && data.materialType is string && data.materialType.size() <= 80
+      && isValidMoneyNonNeg(data.openingBalance)
+      && data.notes is string && data.notes.size() <= 500
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidPurchaseTransaction(data) {
+      return data.keys().hasAll([
+        'ownerId', 'partyId', 'partyName', 'txnType', 'billNo', 'date',
+        'description', 'amount', 'paymentMethod', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'ownerId', 'partyId', 'partyName', 'txnType', 'billNo', 'date',
+        'description', 'amount', 'paymentMethod', 'createdAt', 'updatedAt'
+      ])
+      && data.ownerId is string && isValidId(data.ownerId)
+      && data.partyId is string && isValidId(data.partyId)
+      && data.partyName is string && data.partyName.size() >= 1 && data.partyName.size() <= 120
+      && data.txnType is string && data.txnType.size() <= 16 && data.txnType in ['purchase', 'payment']
+      && data.billNo is string && data.billNo.size() <= 60
+      && isValidDateStr(data.date)
+      && data.description is string && data.description.size() <= 300
+      && isValidMoneyPos(data.amount)
+      && isValidPaymentMethodAll(data.paymentMethod)
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidSaleRecord(data) {
+      return data.keys().hasAll([
+        'ownerId', 'customerId', 'customerName', 'invoiceNo', 'date',
+        'itemSummary', 'cartonType', 'quantity', 'unitRate', 'totalAmount',
+        'paidAmount', 'dueAmount', 'paymentMethod', 'status', 'notes',
+        'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'ownerId', 'customerId', 'customerName', 'invoiceNo', 'date',
+        'itemSummary', 'cartonType', 'quantity', 'unitRate', 'totalAmount',
+        'paidAmount', 'dueAmount', 'paymentMethod', 'status', 'notes',
+        'createdAt', 'updatedAt'
+      ])
+      && data.ownerId is string && isValidId(data.ownerId)
+      && data.customerId is string && isValidId(data.customerId)
+      && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120
+      && data.invoiceNo is string && data.invoiceNo.size() <= 60
+      && isValidDateStr(data.date)
+      && data.itemSummary is string && data.itemSummary.size() >= 1 && data.itemSummary.size() <= 240
+      && data.cartonType is string && data.cartonType.size() <= 60
+      && isValidMoneyPos(data.quantity)
+      && isValidMoneyNonNeg(data.unitRate)
+      && isValidMoneyNonNeg(data.totalAmount)
+      && isValidMoneyNonNeg(data.paidAmount)
+      && isValidMoneyNonNeg(data.dueAmount)
+      && isValidPaymentMethodAll(data.paymentMethod)
+      && isValidStatus(data.status)
+      && isConsistentPaymentState(data.totalAmount, data.paidAmount, data.dueAmount, data.status)
+      && data.notes is string && data.notes.size() <= 500
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidCustomerPayment(data) {
+      return data.keys().hasAll([
+        'ownerId', 'customerId', 'customerName', 'date', 'amount',
+        'paymentMethod', 'reference', 'notes', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'ownerId', 'customerId', 'customerName', 'date', 'amount',
+        'paymentMethod', 'reference', 'notes', 'createdAt', 'updatedAt'
+      ])
+      && data.ownerId is string && isValidId(data.ownerId)
+      && data.customerId is string && isValidId(data.customerId)
+      && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120
+      && isValidDateStr(data.date)
+      && isValidMoneyPos(data.amount)
+      && isValidPaymentMethodDirect(data.paymentMethod)
+      && data.reference is string && data.reference.size() <= 120
+      && data.notes is string && data.notes.size() <= 300
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidInvoiceFirstItem(item) {
+      return item is map
+        && item.keys().hasAll(['description', 'quantity', 'unitPrice', 'amount'])
+        && item.keys().hasOnly(['description', 'quantity', 'unitPrice', 'amount'])
+        && item.description is string && item.description.size() >= 1 && item.description.size() <= 200
+        && isValidMoneyPos(item.quantity)
+        && isValidMoneyNonNeg(item.unitPrice)
+        && isValidMoneyNonNeg(item.amount);
+    }
+
+    function isValidInvoiceRecord(data) {
+      return data.keys().hasAll([
+        'ownerId', 'invoiceNo', 'invoiceDate', 'dueDate', 'customerId',
+        'customerName', 'customerCompany', 'customerPhone', 'customerAddress',
+        'items', 'subtotal', 'discount', 'vatPercent', 'vatAmount',
+        'grandTotal', 'paidAmount', 'dueAmount', 'status', 'notes',
+        'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'ownerId', 'invoiceNo', 'invoiceDate', 'dueDate', 'customerId',
+        'customerName', 'customerCompany', 'customerPhone', 'customerAddress',
+        'items', 'subtotal', 'discount', 'vatPercent', 'vatAmount',
+        'grandTotal', 'paidAmount', 'dueAmount', 'status', 'notes',
+        'createdAt', 'updatedAt'
+      ])
+      && data.ownerId is string && isValidId(data.ownerId)
+      && data.invoiceNo is string && data.invoiceNo.size() >= 1 && data.invoiceNo.size() <= 60
+      && isValidDateStr(data.invoiceDate)
+      && isValidOptionalDateStr(data.dueDate)
+      && data.customerId is string && isValidId(data.customerId)
+      && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120
+      && data.customerCompany is string && data.customerCompany.size() <= 120
+      && data.customerPhone is string && data.customerPhone.size() <= 40
+      && data.customerAddress is string && data.customerAddress.size() <= 300
+      && data.items is list && data.items.size() >= 1 && data.items.size() <= 30
+      && isValidInvoiceFirstItem(data.items[0])
+      && isValidMoneyNonNeg(data.subtotal)
+      && isValidMoneyNonNeg(data.discount)
+      && (data.vatPercent is int || data.vatPercent is float) && data.vatPercent >= 0 && data.vatPercent <= 100
+      && isValidMoneyNonNeg(data.vatAmount)
+      && isValidMoneyNonNeg(data.grandTotal)
+      && isValidMoneyNonNeg(data.paidAmount)
+      && isValidMoneyNonNeg(data.dueAmount)
+      && isValidStatus(data.status)
+      && isConsistentPaymentState(data.grandTotal, data.paidAmount, data.dueAmount, data.status)
+      && data.notes is string && data.notes.size() <= 600
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    // ---------- Collections ----------
+    match /teamMembers/{memberEmail} {
+      allow get: if isValidEmailKey(memberEmail) && (
+        isAdmin() || (isSignedIn() && userEmail() == memberEmail)
+      );
+      allow list: if isAdmin();
+      allow create: if isSignedIn()
+        && isValidEmailKey(memberEmail)
+        && isValidTeamMember(incoming())
+        && incoming().email == memberEmail
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isValidTeamMember(incoming())
+        && isValidEmailKey(memberEmail)
+        && isAdmin()
+        && incoming().email == existing().email
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'active', 'isAdmin', 'permissions', 'updatedAt'
+        ]);
+      allow delete: if isValidEmailKey(memberEmail)
+        && isAdmin()
+        && memberEmail != 'oli.ahad.315@gmail.com';
+    }
+
+    match /customers/{customerId} {
+      allow get: if isValidId(customerId) && (
+        hasPerm('customers') || hasPerm('sales') || hasPerm('invoices')
+      );
+      allow list: if hasPerm('customers') || hasPerm('sales') || hasPerm('invoices');
+      allow create: if isSignedIn()
+        && isValidId(customerId)
+        && isValidAccountCustomer(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && hasPerm('customers');
+      allow update: if isValidAccountCustomer(incoming())
+        && isValidId(customerId)
+        && hasPerm('customers')
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'company', 'phone', 'email', 'address', 'openingBalance', 'notes', 'updatedAt'
+        ]);
+      allow delete: if isValidId(customerId) && canDeleteWith('customers');
+    }
+
+    match /purchaseParties/{partyId} {
+      allow get: if isValidId(partyId) && (
+        hasPerm('suppliers') || hasPerm('purchase')
+      );
+      allow list: if hasPerm('suppliers') || hasPerm('purchase');
+      allow create: if isSignedIn()
+        && isValidId(partyId)
+        && isValidPurchaseParty(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && hasPerm('suppliers');
+      allow update: if isValidPurchaseParty(incoming())
+        && isValidId(partyId)
+        && hasPerm('suppliers')
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'company', 'contactPerson', 'phone', 'email', 'address', 'materialType', 'openingBalance', 'notes', 'updatedAt'
+        ]);
+      allow delete: if isValidId(partyId) && canDeleteWith('suppliers');
+    }
+
+    match /purchaseTransactions/{txnId} {
+      allow get: if isValidId(txnId) && (
+        hasPerm('purchase') || hasPerm('suppliers') || hasPerm('profitLoss')
+      );
+      allow list: if hasPerm('purchase') || hasPerm('suppliers') || hasPerm('profitLoss');
+      allow create: if isSignedIn()
+        && isValidId(txnId)
+        && isValidPurchaseTransaction(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (hasPerm('purchase') || hasPerm('suppliers'))
+        && purchasePartyExists(incoming().partyId);
+      allow update: if isValidPurchaseTransaction(incoming())
+        && isValidId(txnId)
+        && (hasPerm('purchase') || hasPerm('suppliers'))
+        && incoming().ownerId == existing().ownerId
+        && incoming().partyId == existing().partyId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'partyName', 'txnType', 'billNo', 'date', 'description', 'amount', 'paymentMethod', 'updatedAt'
+        ]);
+      allow delete: if isValidId(txnId) && (
+        canDeleteWith('purchase') || canDeleteWith('suppliers')
+      );
+    }
+
+    match /sales/{saleId} {
+      allow get: if isValidId(saleId) && (
+        hasPerm('sales') || hasPerm('profitLoss')
+      );
+      allow list: if hasPerm('sales') || hasPerm('profitLoss');
+      allow create: if isSignedIn()
+        && isValidId(saleId)
+        && isValidSaleRecord(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && hasPerm('sales')
+        && customerExists(incoming().customerId);
+      allow update: if isValidSaleRecord(incoming())
+        && isValidId(saleId)
+        && hasPerm('sales')
+        && (existing().status != 'paid' || isAdmin())
+        && incoming().ownerId == existing().ownerId
+        && incoming().customerId == existing().customerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['paidAmount', 'dueAmount', 'status', 'paymentMethod', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'customerName', 'invoiceNo', 'date', 'itemSummary', 'cartonType',
+            'quantity', 'unitRate', 'totalAmount', 'paidAmount', 'dueAmount',
+            'paymentMethod', 'status', 'notes', 'updatedAt'
+          ])
+        );
+      allow delete: if isValidId(saleId) && canDeleteWith('sales');
+    }
+
+    match /customerPayments/{paymentId} {
+      allow get: if isValidId(paymentId) && (
+        hasPerm('customers') || hasPerm('sales') || hasPerm('profitLoss')
+      );
+      allow list: if hasPerm('customers') || hasPerm('sales') || hasPerm('profitLoss');
+      allow create: if isSignedIn()
+        && isValidId(paymentId)
+        && isValidCustomerPayment(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && hasPerm('customers')
+        && customerExists(incoming().customerId);
+      allow update: if isValidCustomerPayment(incoming())
+        && isValidId(paymentId)
+        && hasPerm('customers')
+        && incoming().ownerId == existing().ownerId
+        && incoming().customerId == existing().customerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'customerName', 'date', 'amount', 'paymentMethod', 'reference', 'notes', 'updatedAt'
+        ]);
+      allow delete: if isValidId(paymentId) && canDeleteWith('customers');
+    }
+
+    match /invoices/{invoiceId} {
+      allow get: if isValidId(invoiceId) && hasPerm('invoices');
+      allow list: if hasPerm('invoices');
+      allow create: if isSignedIn()
+        && isValidId(invoiceId)
+        && isValidInvoiceRecord(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && hasPerm('invoices')
+        && customerExists(incoming().customerId);
+      allow update: if isValidInvoiceRecord(incoming())
+        && isValidId(invoiceId)
+        && hasPerm('invoices')
+        && (existing().status != 'paid' || isAdmin())
+        && incoming().ownerId == existing().ownerId
+        && incoming().customerId == existing().customerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['paidAmount', 'dueAmount', 'status', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'invoiceNo', 'invoiceDate', 'dueDate', 'customerName', 'customerCompany',
+            'customerPhone', 'customerAddress', 'items', 'subtotal', 'discount',
+            'vatPercent', 'vatAmount', 'grandTotal', 'paidAmount', 'dueAmount',
+            'status', 'notes', 'updatedAt'
+          ])
+        );
+      allow delete: if isValidId(invoiceId) && canDeleteWith('invoices');
+    }
+  }
+}

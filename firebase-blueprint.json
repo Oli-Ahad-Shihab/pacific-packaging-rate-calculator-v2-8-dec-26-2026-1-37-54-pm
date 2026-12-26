@@ -1,0 +1,182 @@
+{
+  "entities": {
+    "AccountCustomer": {
+      "title": "AccountCustomer",
+      "description": "A customer profile tracked in the Accounts ledger with contact details and opening receivable balance.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "company": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "email": { "type": "string", "maxLength": 120 },
+        "address": { "type": "string", "maxLength": 300 },
+        "openingBalance": { "type": "number", "description": "Opening receivable due in BDT (>= 0)." },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "company", "phone", "email", "address", "openingBalance", "notes", "createdAt", "updatedAt"]
+    },
+    "PurchaseParty": {
+      "title": "PurchaseParty",
+      "description": "A supplier or purchase party profile (paper mill, ink, silicate, plate, die, lamination, transport) with opening payable balance.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "company": { "type": "string", "maxLength": 120 },
+        "contactPerson": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "email": { "type": "string", "maxLength": 120 },
+        "address": { "type": "string", "maxLength": 300 },
+        "materialType": { "type": "string", "maxLength": 80 },
+        "openingBalance": { "type": "number", "description": "Opening payable due in BDT (>= 0)." },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "company", "phone", "email", "address", "materialType", "openingBalance", "notes", "createdAt", "updatedAt"]
+    },
+    "PurchaseTransaction": {
+      "title": "PurchaseTransaction",
+      "description": "A purchase bill or supplier payment entry linked to a PurchaseParty.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "partyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "partyName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "txnType": { "type": "string", "enum": ["purchase", "payment"] },
+        "billNo": { "type": "string", "maxLength": 60 },
+        "date": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "description": { "type": "string", "maxLength": 300 },
+        "amount": { "type": "number", "description": "Transaction amount in BDT (> 0)." },
+        "paymentMethod": { "type": "string", "enum": ["Cash", "Bank", "bKash", "Nagad", "Cheque", "Credit"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "partyId", "partyName", "txnType", "billNo", "date", "description", "amount", "paymentMethod", "createdAt", "updatedAt"]
+    },
+    "SaleRecord": {
+      "title": "SaleRecord",
+      "description": "A sales order/ledger entry linked to an AccountCustomer.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "invoiceNo": { "type": "string", "maxLength": 60 },
+        "date": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "itemSummary": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "cartonType": { "type": "string", "maxLength": 60 },
+        "quantity": { "type": "number", "description": "Quantity in cartons (> 0)." },
+        "unitRate": { "type": "number", "description": "Unit rate in BDT (>= 0)." },
+        "totalAmount": { "type": "number", "description": "Total sale amount in BDT (>= 0)." },
+        "paidAmount": { "type": "number", "description": "Paid amount in BDT (>= 0)." },
+        "dueAmount": { "type": "number", "description": "Remaining due amount in BDT (>= 0)." },
+        "paymentMethod": { "type": "string", "enum": ["Cash", "Bank", "bKash", "Nagad", "Cheque", "Credit"] },
+        "status": { "type": "string", "enum": ["paid", "partial", "unpaid"] },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "customerId", "customerName", "invoiceNo", "date", "itemSummary", "cartonType", "quantity", "unitRate", "totalAmount", "paidAmount", "dueAmount", "paymentMethod", "status", "notes", "createdAt", "updatedAt"]
+    },
+    "CustomerPayment": {
+      "title": "CustomerPayment",
+      "description": "A payment received from an AccountCustomer toward their receivable balance.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "date": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "amount": { "type": "number", "description": "Payment amount received in BDT (> 0)." },
+        "paymentMethod": { "type": "string", "enum": ["Cash", "Bank", "bKash", "Nagad", "Cheque"] },
+        "reference": { "type": "string", "maxLength": 120 },
+        "notes": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "customerId", "customerName", "date", "amount", "paymentMethod", "reference", "notes", "createdAt", "updatedAt"]
+    },
+    "InvoiceRecord": {
+      "title": "InvoiceRecord",
+      "description": "A printable/exportable customer invoice with bounded line items (1..30), discount, VAT, and payment tracking.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "invoiceNo": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "invoiceDate": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "dueDate": { "type": "string", "maxLength": 10 },
+        "customerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "customerCompany": { "type": "string", "maxLength": 120 },
+        "customerPhone": { "type": "string", "maxLength": 40 },
+        "customerAddress": { "type": "string", "maxLength": 300 },
+        "items": { "type": "array", "description": "Bounded list of 1 to 30 invoice line items." },
+        "subtotal": { "type": "number" },
+        "discount": { "type": "number" },
+        "vatPercent": { "type": "number" },
+        "vatAmount": { "type": "number" },
+        "grandTotal": { "type": "number" },
+        "paidAmount": { "type": "number" },
+        "dueAmount": { "type": "number" },
+        "status": { "type": "string", "enum": ["paid", "partial", "unpaid"] },
+        "notes": { "type": "string", "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "invoiceNo", "invoiceDate", "dueDate", "customerId", "customerName", "customerCompany", "customerPhone", "customerAddress", "items", "subtotal", "discount", "vatPercent", "vatAmount", "grandTotal", "paidAmount", "dueAmount", "status", "notes", "createdAt", "updatedAt"]
+    },
+    "TeamMember": {
+      "title": "TeamMember",
+      "description": "Authorized team member entry keyed by normalized lowercase Google email with custom per-section access checkboxes.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "minLength": 5, "maxLength": 120, "pattern": "^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$" },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "active": { "type": "boolean" },
+        "isAdmin": { "type": "boolean" },
+        "permissions": {
+          "type": "object",
+          "description": "Boolean access flags: rateCalculator, sales, purchase, customers, suppliers, invoices, profitLoss, canDelete."
+        },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "displayName", "active", "isAdmin", "permissions", "createdBy", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/teamMembers/{memberEmail}": {
+      "schema": { "$ref": "#/entities/TeamMember" },
+      "description": "Admin-managed allowlist of Google accounts and custom per-section permissions for the shared workspace."
+    },
+    "/customers/{customerId}": {
+      "schema": { "$ref": "#/entities/AccountCustomer" },
+      "description": "Shared workspace customer master records with PII and opening receivable balances."
+    },
+    "/purchaseParties/{partyId}": {
+      "schema": { "$ref": "#/entities/PurchaseParty" },
+      "description": "Shared workspace supplier/purchase party master records with PII and opening payable balances."
+    },
+    "/purchaseTransactions/{txnId}": {
+      "schema": { "$ref": "#/entities/PurchaseTransaction" },
+      "description": "Shared workspace purchase bills and payments linked to purchaseParties."
+    },
+    "/sales/{saleId}": {
+      "schema": { "$ref": "#/entities/SaleRecord" },
+      "description": "Shared workspace sales records linked to customers."
+    },
+    "/customerPayments/{paymentId}": {
+      "schema": { "$ref": "#/entities/CustomerPayment" },
+      "description": "Shared workspace payment receipts linked to customers."
+    },
+    "/invoices/{invoiceId}": {
+      "schema": { "$ref": "#/entities/InvoiceRecord" },
+      "description": "Shared workspace customer invoices with bounded line items and payment status."
+    }
+  }
+}
